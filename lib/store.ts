@@ -1,19 +1,18 @@
 import { create } from "zustand";
 import { supabase } from "./supabaseClient";
-import { Seat, Guest, RegieStation } from "./types";
+import { Seat, Guest } from "./types";
 import { buildSeatLayout } from "./roomLayout";
 
 const layout = buildSeatLayout();
 
 interface AccueilState {
   seats: Seat[];
-  regie: RegieStation;
   guests: Guest[];
   connectionStatus: "connecting" | "online" | "offline";
 
   // ---- session d'attribution en cours (jamais persistée tant que non validée) ----
   pendingGuestId: string | null;
-  pendingSelection: string[]; // ids de sièges (ou "regie-danny") sélectionnés mais pas validés
+  pendingSelection: string[]; // ids de sièges sélectionnés mais pas validés
   highlightGuestId: string | null; // pour "Localiser" une personne déjà placée
 
   init: () => Promise<void>;
@@ -40,15 +39,12 @@ interface AccueilState {
 
 let realtimeBound = false;
 
-function seatIdsForGuest(seats: Seat[], regie: RegieStation, guestId: string): string[] {
-  const ids = seats.filter((s) => s.guestId === guestId).map((s) => s.id);
-  if (regie.guestId === guestId) ids.push(regie.id);
-  return ids;
+function seatIdsForGuest(seats: Seat[], guestId: string): string[] {
+  return seats.filter((s) => s.guestId === guestId).map((s) => s.id);
 }
 
 export const useAccueilStore = create<AccueilState>()((set, get) => ({
   seats: layout.seats,
-  regie: layout.regie,
   guests: [],
   connectionStatus: "connecting",
   pendingGuestId: null,
@@ -57,15 +53,13 @@ export const useAccueilStore = create<AccueilState>()((set, get) => ({
 
   init: async () => {
     try {
-      const [{ data: guestRows, error: gErr }, { data: seatRows, error: sErr }, { data: regieRow, error: rErr }] =
-        await Promise.all([
-          supabase.from("guests").select("*"),
-          supabase.from("seats").select("*"),
-          supabase.from("regie_station").select("*").eq("id", "regie-danny").maybeSingle(),
-        ]);
+      const [{ data: guestRows, error: gErr }, { data: seatRows, error: sErr }] = await Promise.all([
+        supabase.from("guests").select("*"),
+        supabase.from("seats").select("*"),
+      ]);
 
-      if (gErr || sErr || rErr) {
-        console.error("[supabase] erreur de chargement", gErr ?? sErr ?? rErr);
+      if (gErr || sErr) {
+        console.error("[supabase] erreur de chargement", gErr ?? sErr);
         set({ connectionStatus: "offline" });
         return;
       }
@@ -82,7 +76,7 @@ export const useAccueilStore = create<AccueilState>()((set, get) => ({
       }));
 
       const seatGuestMap = new Map<string, string | null>(
-        (seatRows ?? []).map((r) => [r.id, r.guest_id])
+          (seatRows ?? []).map((r) => [r.id, r.guest_id])
       );
 
       const seats = get().seats.map((s) => ({
@@ -90,9 +84,7 @@ export const useAccueilStore = create<AccueilState>()((set, get) => ({
         guestId: seatGuestMap.has(s.id) ? seatGuestMap.get(s.id)! : null,
       }));
 
-      const regie = { ...get().regie, guestId: regieRow?.guest_id ?? null };
-
-      set({ guests, seats, regie, connectionStatus: "online" });
+      set({ guests, seats, connectionStatus: "online" });
 
       if (!realtimeBound) {
         realtimeBound = true;
@@ -110,8 +102,8 @@ export const useAccueilStore = create<AccueilState>()((set, get) => ({
   // (mode "modifier" : valider ne fera que la différence).
   // ----------------------------------------------------------------
   startAssignment: (guestId) => {
-    const { seats, regie } = get();
-    const existing = seatIdsForGuest(seats, regie, guestId);
+    const { seats } = get();
+    const existing = seatIdsForGuest(seats, guestId);
     set({
       pendingGuestId: guestId,
       pendingSelection: existing,
@@ -120,13 +112,12 @@ export const useAccueilStore = create<AccueilState>()((set, get) => ({
   },
 
   toggleSeatInSelection: (seatId) => {
-    const { pendingGuestId, pendingSelection, seats, regie, guests } = get();
+    const { pendingGuestId, pendingSelection, seats, guests } = get();
     if (!pendingGuestId) return;
     const guest = guests.find((g) => g.id === pendingGuestId);
     if (!guest) return;
 
-    const seatGuestId =
-      seatId === regie.id ? regie.guestId : seats.find((s) => s.id === seatId)?.guestId ?? null;
+    const seatGuestId = seats.find((s) => s.id === seatId)?.guestId ?? null;
 
     const alreadyPending = pendingSelection.includes(seatId);
 
@@ -146,10 +137,10 @@ export const useAccueilStore = create<AccueilState>()((set, get) => ({
   cancelSelection: () => set({ pendingGuestId: null, pendingSelection: [] }),
 
   validateSelection: async () => {
-    const { pendingGuestId, pendingSelection, seats, regie } = get();
+    const { pendingGuestId, pendingSelection, seats } = get();
     if (!pendingGuestId) return;
 
-    const previous = seatIdsForGuest(seats, regie, pendingGuestId);
+    const previous = seatIdsForGuest(seats, pendingGuestId);
     const toRelease = previous.filter((id) => !pendingSelection.includes(id));
     const toAssign = pendingSelection.filter((id) => !previous.includes(id));
 
@@ -157,14 +148,9 @@ export const useAccueilStore = create<AccueilState>()((set, get) => ({
     set((state) => ({
       seats: state.seats.map((s) => {
         if (toRelease.includes(s.id)) return { ...s, guestId: null };
-        if (toAssign.includes(s.id) && s.id !== regie.id) return { ...s, guestId: pendingGuestId };
+        if (toAssign.includes(s.id)) return { ...s, guestId: pendingGuestId };
         return s;
       }),
-      regie: toAssign.includes(state.regie.id)
-        ? { ...state.regie, guestId: pendingGuestId }
-        : toRelease.includes(state.regie.id)
-        ? { ...state.regie, guestId: null }
-        : state.regie,
       guests: state.guests.map((g) => (g.id === pendingGuestId ? { ...g, checkedIn: true } : g)),
       pendingGuestId: null,
       pendingSelection: [],
@@ -173,26 +159,10 @@ export const useAccueilStore = create<AccueilState>()((set, get) => ({
     const now = new Date().toISOString();
     const writes: PromiseLike<unknown>[] = [];
 
-    toRelease
-      .filter((id) => id !== regie.id)
-      .forEach((id) =>
-        writes.push(supabase.from("seats").upsert({ id, guest_id: null, updated_at: now }))
-      );
-    toAssign
-      .filter((id) => id !== regie.id)
-      .forEach((id) =>
+    toRelease.forEach((id) => writes.push(supabase.from("seats").upsert({ id, guest_id: null, updated_at: now })));
+    toAssign.forEach((id) =>
         writes.push(supabase.from("seats").upsert({ id, guest_id: pendingGuestId, updated_at: now }))
-      );
-    if (toAssign.includes(regie.id)) {
-      writes.push(
-        supabase.from("regie_station").update({ guest_id: pendingGuestId, updated_at: now }).eq("id", regie.id)
-      );
-    }
-    if (toRelease.includes(regie.id)) {
-      writes.push(
-        supabase.from("regie_station").update({ guest_id: null, updated_at: now }).eq("id", regie.id)
-      );
-    }
+    );
     writes.push(supabase.from("guests").update({ checked_in: true }).eq("id", pendingGuestId));
 
     const results = await Promise.all(writes);
@@ -204,23 +174,13 @@ export const useAccueilStore = create<AccueilState>()((set, get) => ({
   clearHighlight: () => set({ highlightGuestId: null }),
 
   releaseSeat: async (seatId) => {
-    const { regie } = get();
     set((state) => ({
       seats: state.seats.map((s) => (s.id === seatId ? { ...s, guestId: null } : s)),
-      regie: state.regie.id === seatId ? { ...state.regie, guestId: null } : state.regie,
     }));
-    if (seatId === regie.id) {
-      const { error } = await supabase
-        .from("regie_station")
-        .update({ guest_id: null, updated_at: new Date().toISOString() })
-        .eq("id", seatId);
-      if (error) console.error("[supabase] libération régie a échoué", error);
-    } else {
-      const { error } = await supabase
+    const { error } = await supabase
         .from("seats")
         .upsert({ id: seatId, guest_id: null, updated_at: new Date().toISOString() });
-      if (error) console.error("[supabase] libération siège a échoué", error);
-    }
+    if (error) console.error("[supabase] libération siège a échoué", error);
   },
 
   addWalkIn: async (name, ticketType, seatsCount) => {
@@ -259,7 +219,6 @@ export const useAccueilStore = create<AccueilState>()((set, get) => ({
     set((state) => ({
       guests: state.guests.filter((g) => g.id !== guestId),
       seats: state.seats.map((s) => (s.guestId === guestId ? { ...s, guestId: null } : s)),
-      regie: state.regie.guestId === guestId ? { ...state.regie, guestId: null } : state.regie,
       pendingGuestId: state.pendingGuestId === guestId ? null : state.pendingGuestId,
       pendingSelection: state.pendingGuestId === guestId ? [] : state.pendingSelection,
     }));
@@ -298,74 +257,62 @@ export const useAccueilStore = create<AccueilState>()((set, get) => ({
 // ----------------------------------------------------------------
 function bindRealtime() {
   supabase
-    .channel("seats-changes")
-    .on("postgres_changes", { event: "*", schema: "public", table: "seats" }, (payload) => {
-      const row = (payload.new ?? payload.old) as { id: string; guest_id: string | null };
-      useAccueilStore.setState((state) => ({
-        seats: state.seats.map((s) =>
-          s.id === row.id ? { ...s, guestId: payload.eventType === "DELETE" ? null : row.guest_id } : s
-        ),
-      }));
-    })
-    .subscribe();
+      .channel("seats-changes")
+      .on("postgres_changes", { event: "*", schema: "public", table: "seats" }, (payload) => {
+        const row = (payload.new ?? payload.old) as { id: string; guest_id: string | null };
+        useAccueilStore.setState((state) => ({
+          seats: state.seats.map((s) =>
+              s.id === row.id ? { ...s, guestId: payload.eventType === "DELETE" ? null : row.guest_id } : s
+          ),
+        }));
+      })
+      .subscribe();
 
   supabase
-    .channel("regie-changes")
-    .on(
-      "postgres_changes",
-      { event: "*", schema: "public", table: "regie_station", filter: "id=eq.regie-danny" },
-      (payload) => {
-        const row = payload.new as { guest_id: string | null };
-        useAccueilStore.setState((state) => ({ regie: { ...state.regie, guestId: row.guest_id } }));
-      }
-    )
-    .subscribe();
-
-  supabase
-    .channel("guests-changes")
-    .on("postgres_changes", { event: "*", schema: "public", table: "guests" }, (payload) => {
-      useAccueilStore.setState((state) => {
-        if (payload.eventType === "INSERT") {
-          const r = payload.new as any;
-          if (state.guests.some((g) => g.id === r.id)) return state;
-          return {
-            guests: [
-              ...state.guests,
-              {
-                id: r.id,
-                name: r.name,
-                ticketType: r.ticket_type ?? "Standard",
-                seatsCount: r.seats_count ?? 1,
-                reference: r.reference ?? undefined,
-                checkedIn: !!r.checked_in,
-                isWalkIn: !!r.is_walk_in,
-                raw: r.raw ?? undefined,
-              },
-            ],
-          };
-        }
-        if (payload.eventType === "DELETE") {
-          const r = payload.old as any;
-          return { guests: state.guests.filter((g) => g.id !== r.id) };
-        }
-        if (payload.eventType === "UPDATE") {
-          const r = payload.new as any;
-          return {
-            guests: state.guests.map((g) =>
-              g.id === r.id
-                ? {
-                    ...g,
-                    name: r.name,
-                    ticketType: r.ticket_type ?? g.ticketType,
-                    seatsCount: r.seats_count ?? g.seatsCount,
-                    checkedIn: !!r.checked_in,
-                  }
-                : g
-            ),
-          };
-        }
-        return state;
-      });
-    })
-    .subscribe();
+      .channel("guests-changes")
+      .on("postgres_changes", { event: "*", schema: "public", table: "guests" }, (payload) => {
+        useAccueilStore.setState((state) => {
+          if (payload.eventType === "INSERT") {
+            const r = payload.new as any;
+            if (state.guests.some((g) => g.id === r.id)) return state;
+            return {
+              guests: [
+                ...state.guests,
+                {
+                  id: r.id,
+                  name: r.name,
+                  ticketType: r.ticket_type ?? "Standard",
+                  seatsCount: r.seats_count ?? 1,
+                  reference: r.reference ?? undefined,
+                  checkedIn: !!r.checked_in,
+                  isWalkIn: !!r.is_walk_in,
+                  raw: r.raw ?? undefined,
+                },
+              ],
+            };
+          }
+          if (payload.eventType === "DELETE") {
+            const r = payload.old as any;
+            return { guests: state.guests.filter((g) => g.id !== r.id) };
+          }
+          if (payload.eventType === "UPDATE") {
+            const r = payload.new as any;
+            return {
+              guests: state.guests.map((g) =>
+                  g.id === r.id
+                      ? {
+                        ...g,
+                        name: r.name,
+                        ticketType: r.ticket_type ?? g.ticketType,
+                        seatsCount: r.seats_count ?? g.seatsCount,
+                        checkedIn: !!r.checked_in,
+                      }
+                      : g
+              ),
+            };
+          }
+          return state;
+        });
+      })
+      .subscribe();
 }

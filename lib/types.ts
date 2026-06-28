@@ -1,24 +1,12 @@
-export type SeatZone =
-  | "staff"
-  | "responsables"
-  | "intervenants"
-  | "general-left"
-  | "general-right";
+export type SeatZone = "responsables" | "intervenants" | "general";
 
 export interface Seat {
   id: string;
   zone: SeatZone;
-  label: string; // code affiché, ex: "S3", "R2", "12"
+  block: string; // "Bloc1" | "Bloc2" | "Bloc3" | "Bloc4"
+  label: string; // code affiché, ex: "R2", "I4", "B1-12"
   x: number; // mètres, espace salle
   z: number; // mètres, profondeur (0 = côté entrée, max = côté scène)
-  guestId: string | null;
-}
-
-export interface RegieStation {
-  id: string;
-  label: string;
-  x: number;
-  z: number;
   guestId: string | null;
 }
 
@@ -38,17 +26,14 @@ export const SEAT_STATE_COLOR: Record<SeatVisualState, string> = {
 };
 
 export const ZONE_AVAILABLE_COLOR: Partial<Record<SeatZone, string>> = {
-  staff: "#6b7c93",
   responsables: "#b8884c",
-  intervenants: "#000000",
+  intervenants: "#5b8fc4",
 };
 
 export const ZONE_META: Record<SeatZone, { label: string }> = {
-  staff: { label: "Staff / Comité" },
   responsables: { label: "Responsables" },
   intervenants: { label: "Intervenants" },
-  "general-left": { label: "Public — bloc gauche" },
-  "general-right": { label: "Public — bloc droit" },
+  general: { label: "Public" },
 };
 
 // Un inscrit (importé du CSV billetterie) ou un walk-in ajouté sur place.

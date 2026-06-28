@@ -13,6 +13,12 @@ export default function Scene({ onSeatTapped }: { onSeatTapped: (seatId: string)
   const centerX = ROOM.width / 2;
   const centerZ = ROOM.depth / 2;
 
+  // Caméra côté ENTRÉE (z négatif), regardant vers la scène — position
+  // d'origine du projet. Avec cette caméra, le calcul caméra inverse
+  // l'axe x à l'écran (x grand -> apparaît à gauche). Pour que Bloc1
+  // reste bien affiché à GAUCHE malgré ça, roomLayout.ts construit les
+  // blocs dans l'ordre inverse (Bloc4→Bloc1, x croissant) ; voir le
+  // commentaire en tête de roomLayout.ts pour le détail.
   return (
       <Canvas
           shadows

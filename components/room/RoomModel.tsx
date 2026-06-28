@@ -78,9 +78,10 @@ function RoomWalls() {
 }
 
 // Écran géant sur l'estrade, affichant l'affiche de l'événement.
-// La face avec l'affiche regarde les sièges (normale vers -Z) ; côté
-// régie/caméra par défaut, on voit un dos sobre (un vrai écran de
-// cinéma n'est pas transparent ni à l'envers de son propre dos).
+// La face avec l'affiche regarde les sièges (normale vers -Z, côté
+// entrée, où se trouve la caméra par défaut) ; côté scène, on voit un
+// dos sobre — un vrai écran de cinéma n'est pas transparent ni à
+// l'envers de son propre dos.
 function StageScreen() {
     const texture = useTexture("/stage-screen.png");
     const cx = (STAGE.x0 + STAGE.x1) / 2;
@@ -101,7 +102,7 @@ function StageScreen() {
                 <lineBasicMaterial color={RED} />
             </lineSegments>
 
-            {/* dos de l'écran, visible depuis la régie/caméra par défaut */}
+            {/* dos de l'écran, visible depuis la caméra par défaut (côté entrée) */}
             <mesh position={[0, 0, 0.02]}>
                 <planeGeometry args={[screenW, screenH]} />
                 <meshStandardMaterial color="#1a1820" roughness={0.7} />
@@ -248,7 +249,7 @@ function MarkedZone({
 function Annexes() {
     return (
         <group>
-            {/* annexe pop-corn + couloir extérieur, à gauche de la salle */}
+            {/* annexe pop-corn + couloir extérieur, à droite de la salle */}
             <WallSegment x0={POPCORN_ANNEX.x0} z0={POPCORN_ANNEX.z0} x1={POPCORN_ANNEX.x0} z1={POPCORN_ANNEX.z1} height={2.2} />
             <WallSegment x0={POPCORN_ANNEX.x0} z0={POPCORN_ANNEX.z1} x1={POPCORN_ANNEX.x1} z1={POPCORN_ANNEX.z1} height={2.2} />
             <mesh
